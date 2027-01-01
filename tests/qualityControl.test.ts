@@ -5,6 +5,7 @@ import {
   ComponentType,
   ButtonStyle,
   type Interaction,
+  type Message,
 } from "discord.js";
 import { config } from "../src/core/config.js";
 import { serviceConfig } from "../src/core/serviceConfig.js";
@@ -22,6 +23,7 @@ import {
   imageFiles,
   qualityCommands,
   handleQualityInteraction,
+  handleQualityPrefix,
   qualityPayload,
   type QualityRecord,
 } from "../src/features/qualityControl.js";
@@ -115,6 +117,36 @@ test("quality permissions and upload validation prevent impersonation, self-revi
   assert.throws(() => parsePrice("-1"));
   assert.throws(() => parsePrice("1.5"));
   assert.equal(imageFiles([upload])[0]?.name, "qc-image-1.png");
+  assert.equal(
+    imageFiles([
+      {
+        ...upload,
+        name: "Test.PNG",
+        url: "https://cdn.discordapp.com/ephemeral-attachments/123/456/Test.PNG?ex=123&is=456&hm=abc",
+      },
+    ])[0]?.name,
+    "qc-image-1.png",
+  );
+  assert.equal(
+    imageFiles([
+      {
+        ...upload,
+        contentType: null,
+        url: "https://media.discordapp.net/ephemeral-attachments/123/456/test.png",
+      },
+    ])[0]?.name,
+    "qc-image-1.png",
+  );
+  assert.throws(() => imageFiles([{ ...upload, contentType: "text/plain" }]));
+  assert.throws(() => imageFiles([{ ...upload, name: "test.exe" }]));
+  assert.throws(() =>
+    imageFiles([
+      {
+        ...upload,
+        url: "https://cdn.discordapp.com:444/ephemeral-attachments/123/456/test.png",
+      },
+    ]),
+  );
   assert.throws(() =>
     imageFiles([
       { ...upload, url: "https://example.com/attachments/1/2/test.png" },
@@ -260,7 +292,18 @@ test("submission, approval and denial persist, apply tags, notify correct recipi
             : key === "reason"
               ? "Fix alignment"
               : "Police livery",
-        getUploadedFiles: () => new Map([["1", upload]]),
+        getUploadedFiles: () =>
+          new Map([
+            [
+              "1",
+              {
+                ...upload,
+                name: "test.PNG",
+                url: "https://cdn.discordapp.com/ephemeral-attachments/123/456/test.PNG?ex=123&is=456&hm=abc",
+                contentType: null,
+              },
+            ],
+          ]),
       },
     };
     return i as Interaction;
@@ -325,4 +368,65 @@ test("submission, approval and denial persist, apply tags, notify correct recipi
   assert.equal(ledger["100000000000000035"].status, "denied");
   assert.deepEqual(await loadOrders(), original);
   assert.ok(replies.length);
+});
+
+test("prefix QC deletes the command, sends only a temporary button and deletes it after opening the modal", async () => {
+  await saveOrders({
+    orders: { [order.id]: order },
+    statuses: {
+      Liveries: "opened",
+      Clothing: "opened",
+      Graphics: "opened",
+      Development: "opened",
+    },
+  });
+  let commandDeletes = 0;
+  let promptDeletes = 0;
+  let modalOpened = false;
+  let payload: any;
+  const prompt = {
+    id: "100000000000000042",
+    delete: async () => {
+      promptDeletes++;
+    },
+  };
+  const message = {
+    content: "-qc",
+    guildId: config.guildId,
+    channelId: order.channelId,
+    author: { id: order.designer },
+    member: null,
+    delete: async () => {
+      commandDeletes++;
+    },
+    channel: {
+      isSendable: () => true,
+      send: async (p: any) => {
+        payload = p;
+        return prompt;
+      },
+    },
+  } as unknown as Message;
+  assert.equal(await handleQualityPrefix(message), true);
+  assert.equal(commandDeletes, 1);
+  assert.equal(payload.content, undefined);
+  const button = payload.components[0].toJSON().components[0];
+  assert.equal(button.label, "Quality Control");
+  const interaction = {
+    customId: button.custom_id,
+    guildId: config.guildId,
+    channelId: order.channelId,
+    user: { id: order.designer },
+    member: { roles: [] },
+    message: prompt,
+    isChatInputCommand: () => false,
+    isButton: () => true,
+    isModalSubmit: () => false,
+    showModal: async () => {
+      modalOpened = true;
+    },
+  } as unknown as Interaction;
+  await handleQualityInteraction(interaction);
+  assert.equal(modalOpened, true);
+  assert.equal(promptDeletes, 1);
 });

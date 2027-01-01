@@ -35,6 +35,21 @@ import { serviceConfig } from "../core/serviceConfig.js";
 const qc = config.qualityControl;
 const prefix = "qc:";
 const none = { parse: [] as [] };
+const promptLifetimeMs = 60_000;
+const promptTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+async function deletePrompt(message: Message) {
+  const timer = promptTimers.get(message.id);
+  if (timer) clearTimeout(timer);
+  promptTimers.delete(message.id);
+  await message.delete().catch(() => undefined);
+}
+
+function expirePrompt(message: Message) {
+  const timer = setTimeout(() => void deletePrompt(message), promptLifetimeMs);
+  timer.unref();
+  promptTimers.set(message.id, timer);
+}
 const file = projectPath("data", "qualityControl.json");
 export type QualityRecord = {
   id: string;
@@ -212,14 +227,26 @@ export function imageFiles(
   )
     throw new Error("Upload 1–10 images, no more than 8 MB combined.");
   return attachments.map((a, index) => {
-    const u = new URL(a.url);
+    let u: URL;
+    try {
+      u = new URL(a.url);
+    } catch {
+      throw new Error("Use PNG, JPG, WebP or GIF image uploads.");
+    }
     const ext = /\.(png|jpe?g|webp|gif)$/i.exec(a.name)?.[1]?.toLowerCase();
     if (
       u.protocol !== "https:" ||
       !["cdn.discordapp.com", "media.discordapp.net"].includes(u.hostname) ||
-      !u.pathname.startsWith("/attachments/") ||
+      u.username !== "" ||
+      u.password !== "" ||
+      u.port !== "" ||
+      !/^\/(?:attachments|ephemeral-attachments)\/\d+\/\d+\/[^/]+$/.test(
+        u.pathname,
+      ) ||
       !ext ||
-      !a.contentType?.startsWith("image/") ||
+      (a.contentType != null &&
+        !a.contentType.toLowerCase().startsWith("image/")) ||
+      !Number.isSafeInteger(a.size) ||
       a.size <= 0
     )
       throw new Error("Use PNG, JPG, WebP or GIF image uploads.");
@@ -274,14 +301,15 @@ export async function handleQualityPrefix(message: Message): Promise<boolean> {
       message.member ? [...message.member.roles.cache.keys()] : [],
     )
   ) {
-    await message.reply({
+    const notice = await message.channel.send({
       content: "Use -qc in your claimed order ticket.",
       allowedMentions: none,
     });
+    expirePrompt(notice);
+    await message.delete().catch(() => undefined);
     return true;
   }
-  await message.reply({
-    content: "Open the prefilled Quality Control form below.",
+  const prompt = await message.channel.send({
     allowedMentions: none,
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -292,6 +320,8 @@ export async function handleQualityPrefix(message: Message): Promise<boolean> {
       ),
     ],
   });
+  expirePrompt(prompt);
+  await message.delete().catch(() => undefined);
   return true;
 }
 export function isQualityInteraction(i: Interaction) {
@@ -522,6 +552,7 @@ export async function handleQualityInteraction(i: Interaction): Promise<void> {
       )
         throw new Error("Only the submitting designer can open this form.");
       await i.showModal(qualityModal(order));
+      await deletePrompt(i.message);
       return;
     }
     if (action === "form" && i.isModalSubmit()) {
