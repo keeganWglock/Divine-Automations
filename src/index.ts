@@ -6,7 +6,6 @@
  * Debug: Check startup task names, interaction ID, and route in PM2 logs.
  */
 import {
-  ActivityType,
   ChannelType,
   Client,
   Events,
@@ -82,6 +81,7 @@ import {
 import { policyDocuments } from "./core/policies.js";
 import { emojiMention, syncGuildEmojis, type EmojiMap } from "./core/emojis.js";
 import { waitForOptionalStartup } from "./core/startup.js";
+import { startRotatingPresence } from "./core/presence.js";
 import { loadState, updateState } from "./core/state.js";
 import { debugEvent } from "./core/debug.js";
 import { ephemeralContainerEdit, ephemeralContainerReply } from "./core/ui.js";
@@ -213,16 +213,7 @@ async function refreshSavedPanel(
 client.once(Events.ClientReady, async (readyClient) => {
   // Check the Roblox cookie in the background so a failure can be reported even without a checkout.
   if (config.commerceEnabled) startRobloxCookieMonitor(readyClient);
-  readyClient.user.setPresence({
-    status: "online",
-    activities: [
-      {
-        type: ActivityType.Custom,
-        name: "Divine | Design & Creativity",
-        state: "Divine | Design & Creativity",
-      },
-    ],
-  });
+  startRotatingPresence(readyClient.user);
   console.log(
     `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.1 | PID ${process.pid}`,
   );
@@ -684,5 +675,3 @@ function formatError(error: unknown): string {
 client.on(Events.Error, (error) => {
   console.error("Discord client error:", formatError(error));
 });
-
-await client.login(token);
