@@ -1,0 +1,16 @@
+// Never point automated tests at a live guild, credential, or runtime ledger.
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const dir=mkdtempSync(join(tmpdir(),'divine-tests-'));
+writeFileSync(join(dir,'packages.json'),JSON.stringify({packages:{},orders:{},credits:{},creditHistory:[]}));
+Object.assign(process.env, {
+  DIVINE_GUILD_ID:'100000000000000001', DIVINE_DATA_DIR:dir, DIVINE_BANNERS_ENABLED:'false',
+  DIVINE_ROBLOX_COMMERCE:'true', DIVINE_ROBLOX_GROUP_ID:'766046325',
+  DIVINE_PAYMENT_SHIRTS:'111904184269048,80251391657256,111013421899423,104790777799466,102809475915962,102922720220073,138559674873274,71225730701239,126267302952947,73906263929905',
+  DIVINE_COOKIE_OWNER_ID:'100000000000000002', DIVINE_PAID_CHANNEL_CATEGORY:'100000000000000003', DIVINE_CUSTOMIZATION_CATEGORY:'100000000000000004',
+  DIVINE_TAG_LIVERIES:'100000000000000005', DIVINE_TAG_CLOTHING:'100000000000000006', DIVINE_TAG_GRAPHICS:'100000000000000007', DIVINE_TAG_DEVELOPMENT:'100000000000000008',
+  DIVINE_SUPPORT_ROLE:'1588380574765154304',
+});
+for(const key of ['DISCORD_TOKEN','BOT_TOKEN','ROBLOX_COOKIE','ROBLOX_SECURITY_COOKIE','DOCK_API_KEY','DOCK_PID','COOKIE_API_KEY']) delete process.env[key];
+process.once('exit',()=>rmSync(dir,{recursive:true,force:true}));

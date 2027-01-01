@@ -1,0 +1,22 @@
+
+# Dependencies
+node_modules/
+
+# Private credentials
+.env
+.env.*
+!.env.example
+
+# Runtime data
+data/
+logs/
+*.log
+
+# Build output
+dist/
+
+# Deployment tracking
+.deployed-commit
+
+# System files
+.DS_Store
