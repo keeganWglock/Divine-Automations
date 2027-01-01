@@ -9,11 +9,21 @@
 // Stability: high impact; every live panel and permission check uses these IDs.
 const setting = (key: string) => process.env[key]?.trim() || "";
 const robloxGroupId = setting("DIVINE_ROBLOX_GROUP_ID") || "766046325";
-const paymentShirtIds = (setting("DIVINE_PAYMENT_SHIRTS") || "111904184269048,80251391657256,111013421899423,104790777799466,102809475915962,102922720220073,138559674873274,71225730701239,126267302952947,73906263929905").split(",").map(id => id.trim()).filter(id => /^\d+$/.test(id));
+const paymentShirtIds = (
+  setting("DIVINE_PAYMENT_SHIRTS") ||
+  "111904184269048,80251391657256,111013421899423,104790777799466,102809475915962,102922720220073,138559674873274,71225730701239,126267302952947,73906263929905"
+)
+  .split(",")
+  .map((id) => id.trim())
+  .filter((id) => /^\d+$/.test(id));
 const advertisementChannel = "1588385792143794176";
-const paidChannelCategory = setting("DIVINE_PAID_CHANNEL_CATEGORY") || "1588397785064153168";
+const paidChannelCategory =
+  setting("DIVINE_PAID_CHANNEL_CATEGORY") || "1588397785064153168";
 // The ad destination is a text channel, not a category. Fail closed on a conflicting ID.
-const commerceEnabled = setting("DIVINE_ROBLOX_COMMERCE") === "true" && /^\d+$/.test(robloxGroupId) && paymentShirtIds.length > 0;
+const commerceEnabled =
+  setting("DIVINE_ROBLOX_COMMERCE") === "true" &&
+  /^\d+$/.test(robloxGroupId) &&
+  paymentShirtIds.length > 0;
 export const config = {
   commerceEnabled,
   bannersEnabled: setting("DIVINE_BANNERS_ENABLED") === "true",
@@ -28,7 +38,8 @@ export const config = {
     marketplace: "1588385491680764046",
     marketplaceLogs: "1588387249886593116",
     advertisements: advertisementChannel,
-    paidChannelCategory: paidChannelCategory === advertisementChannel ? "" : paidChannelCategory,
+    paidChannelCategory:
+      paidChannelCategory === advertisementChannel ? "" : paidChannelCategory,
     reviewDashboard: "1588385801472053434", // Existing feedback channel; change if separate.
     reviewLogs: "1588385801472053434",
     affiliates: "1588385510840336444",
@@ -61,8 +72,7 @@ export const config = {
     supervisor: "1588380571611168799",
   },
   links: {
-    robloxGroup:
-      `https://www.roblox.com/communities/${robloxGroupId}`,
+    robloxGroup: `https://www.roblox.com/communities/${robloxGroupId}`,
   },
   assets: {
     marketplaceBanner: "assets/banners/DD_Marketplace.webp",
@@ -86,19 +96,60 @@ export const config = {
     intervalDays: 2,
     paidChannelDays: 30,
   },
+  qualityControl: {
+    forum: "1588487739228291163",
+    role: "1588380861160755371",
+    tags: {
+      pending: "1588487881260015736",
+      approved: "1588487926843445391",
+      denied: "1588487962381779058",
+    },
+  },
   portfolios: {
-    tags: { Liveries: setting("DIVINE_TAG_LIVERIES"), Clothing: setting("DIVINE_TAG_CLOTHING"), Graphics: setting("DIVINE_TAG_GRAPHICS"), Development: setting("DIVINE_TAG_DEVELOPMENT") },
+    tags: {
+      Liveries: setting("DIVINE_TAG_LIVERIES") || "1588489813575733268",
+      Clothing: setting("DIVINE_TAG_CLOTHING") || "1588489849885687830",
+      Graphics: setting("DIVINE_TAG_GRAPHICS") || "1588489903732301885",
+      Development: setting("DIVINE_TAG_DEVELOPMENT") || "1588489940629725346",
+    },
   },
   applications: {
     // Acceptance roles and field-specific roles are assigned only upon executive approval.
-    employeeRoles: ["1588380862288760976", "1588380574765154304", "1588380869612273815", "1588381362988130334"] as string[],
-    designerRoles: ["1588380863719153737", "1588380864562204784", "1588380865023442964", "1588380869612273815", "1588380870195019847", "1588381362988130334"] as string[],
-    packerRoles: ["1588380865774354472", "1588380869612273815", "1588380870195019847", "1588381362988130334"] as string[],
+    employeeRoles: [
+      "1588380862288760976",
+      "1588380574765154304",
+      "1588380869612273815",
+      "1588381362988130334",
+    ] as string[],
+    designerRoles: [
+      "1588380863719153737",
+      "1588380864562204784",
+      "1588380865023442964",
+      "1588380869612273815",
+      "1588380870195019847",
+      "1588381362988130334",
+    ] as string[],
+    packerRoles: [
+      "1588380865774354472",
+      "1588380869612273815",
+      "1588380870195019847",
+      "1588381362988130334",
+    ] as string[],
     // Dedicated packer team role, used to gate submission/configuration once set.
     packerAccessRole: "1588380865774354472" as string,
     // Optional additional packer roles per accepted field.
-    packerFieldRoles: { Liveries: ["1588380866357366784"], Clothing: ["1588380866814414900"], Branding: ["1588380867514990632"], Development: ["1588380868895047730"] } as Record<string, string[]>,
-    designerFieldRoles: { Liveries: ["1588381368688316457"], Clothing: ["1588381369422061781"], Graphics: ["1588384945640841298"], Development: ["1588384946819571742"] } as Record<string, string[]>,
+    packerFieldRoles: {
+      Liveries: ["1588380866357366784"],
+      Clothing: ["1588380866814414900"],
+      Branding: ["1588380867514990632"],
+      Development: ["1588380868895047730"],
+    } as Record<string, string[]>,
+    designerFieldRoles: {
+      Liveries: ["1588381368688316457"],
+      Clothing: ["1588381369422061781"],
+      Graphics: ["1588384945640841298"],
+      Development: ["1588384946819571742"],
+    } as Record<string, string[]>,
     reviewerRoles: ["1588380377360236635"] as string[],
     retryHours: 24,
   },
@@ -119,7 +170,8 @@ export const config = {
       Development: "1588386300216746177",
       Branding: "1588386277269704734",
     },
-    customizationTicketCategory: setting("DIVINE_CUSTOMIZATION_CATEGORY") || "1588386722905854156",
+    customizationTicketCategory:
+      setting("DIVINE_CUSTOMIZATION_CATEGORY") || "1588386722905854156",
     logChannel: "1588387142269411390",
     robloxGroupId,
     // Only this Discord account can replace the Roblox cookie through the bot's DM.
@@ -127,7 +179,9 @@ export const config = {
     // Asset CreatorTargetId points to this group; Creator.Id is a separate record ID.
     paymentGroupId: robloxGroupId,
     // Only these group-owned classic shirts may be repriced for package checkout.
-    paymentShirtUrls: paymentShirtIds.map(id => `https://www.roblox.com/catalog/${id}`),
+    paymentShirtUrls: paymentShirtIds.map(
+      (id) => `https://www.roblox.com/catalog/${id}`,
+    ),
   },
 } as const;
 

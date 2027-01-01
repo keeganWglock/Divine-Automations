@@ -32,6 +32,12 @@ import {
   isUtilityCommand,
   utilityCommands,
 } from "./features/commands.js";
+import {
+  qualityCommands,
+  handleQualityPrefix,
+  isQualityInteraction,
+  handleQualityInteraction,
+} from "./features/qualityControl.js";
 import { emojiCommands, handleEmojiUpload } from "./features/emojiUpload.js";
 import { config } from "./core/config.js";
 import {
@@ -214,7 +220,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   if (config.commerceEnabled) startRobloxCookieMonitor(readyClient);
   startRotatingPresence(readyClient.user);
   console.log(
-    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.2 | PID ${process.pid}`,
+    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.3 | PID ${process.pid}`,
   );
 
   console.log(`Configured guild: ${config.guildId}`);
@@ -254,6 +260,7 @@ client.once(Events.ClientReady, async (readyClient) => {
       ...portfolioCommands,
       ...marketplaceCommands,
       ...emojiCommands,
+      ...qualityCommands,
     ]);
     console.log("Registered all guild slash commands");
   });
@@ -427,7 +434,7 @@ client.on(Events.MessageCreate, (message) => {
   }
   if (message.guildId !== config.guildId) return;
   if (
-    /^-(mc|tax|funds|pr|completed|close|add|remove|rename|cr)(?:\s|$)/i.test(
+    /^-(mc|tax|funds|qc|pr|completed|close|add|remove|rename|cr)(?:\s|$)/i.test(
       message.content.trim(),
     )
   ) {
@@ -436,6 +443,7 @@ client.on(Events.MessageCreate, (message) => {
     );
   }
   void (async () => {
+    if (await handleQualityPrefix(message)) return;
     if (await handleOrderMessage(message)) return;
     if (await handleSupportPrefix(message)) return;
     if (/^-(add|remove|rename|cr)(?:\s|$)/i.test(message.content.trim())) {
@@ -497,6 +505,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       (interaction.isButton() || interaction.isModalSubmit())
     ) {
       await handleRobloxCookieInteraction(interaction);
+      return;
+    }
+    if (isQualityInteraction(interaction)) {
+      await handleQualityInteraction(interaction);
       return;
     }
     if (reviewInteraction) {

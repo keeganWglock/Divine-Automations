@@ -71,6 +71,9 @@ export type EmojiMap = Partial<Record<EmojiName, AppEmoji>>;
 
 const emojiDir = projectPath("assets", "emojis");
 
+// Prefer the manually corrected Divine guild emoji over older copies or names.
+export const DIVINE_EMOJI_ID = "1588453127902855269";
+
 /** Format a synced custom emoji for use in Discord message text. */
 export function emojiMention(emoji?: AppEmoji): string {
   return emoji
@@ -120,9 +123,17 @@ export async function syncGuildEmojis(guild: Guild): Promise<EmojiMap> {
   let uploaded = 0;
   let fallback = 0;
   for (const name of emojiNames) {
-    const guildEmoji = guild.emojis.cache.find((e) => e.name === name);
+    const preferred =
+      name === "divine" ? guild.emojis.cache.get(DIVINE_EMOJI_ID) : undefined;
+    const guildEmoji =
+      preferred ?? guild.emojis.cache.find((e) => e.name === name);
     if (guildEmoji) {
       rememberEmoji(guildEmoji);
+      current[name] = {
+        id: guildEmoji.id,
+        name: guildEmoji.name ?? name,
+        animated: guildEmoji.animated ?? false,
+      };
       synced[name] = current[name];
       continue;
     }
