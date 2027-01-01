@@ -104,7 +104,7 @@ test("optional startup sync does not block startup while Discord delays emoji re
   assert.equal(await waitForOptionalStartup(pending, 100), true);
 });
 
-test("status sync uses existing guild emojis and application emojis before creating guild emojis", async () => {
+test("status sync tries guild uploads first and falls back to application emojis", async () => {
   const { Collection } = await import("discord.js");
   const { syncStatusIcons } = await import("../src/commerce/orders.js");
   const existing = { name: "rd_opened_1", id: "100000000000000011" };
@@ -145,9 +145,53 @@ test("status sync uses existing guild emojis and application emojis before creat
       },
     },
   } as never);
-  assert.equal(guildUploads, 0);
+  assert.equal(guildUploads, 8);
   assert.equal(applicationFetches, 1);
   assert.equal(applicationUploads.length, 8);
   assert.ok(applicationUploads.includes("rd_closed_3"));
   assert.ok(!applicationUploads.includes("rd_opened_1"));
+});
+
+test("boosted guild gets missing emojis including the Divine logo even when an application copy exists", async () => {
+  const { Collection } = await import("discord.js");
+  const { syncGuildEmojis } = await import("../src/core/emojis.js");
+  const existing = { id: "100000000000000030", name: "document" };
+  const guildCache = new Collection([[existing.id, existing]]);
+  const appCache = new Collection([
+    ["100000000000000031", { id: "100000000000000031", name: "divine" }],
+  ]);
+  const uploads: string[] = [];
+  const guild = {
+    emojis: {
+      cache: guildCache,
+      fetch: async () => guildCache,
+      create: async ({
+        name,
+        attachment,
+      }: {
+        name: string;
+        attachment: Buffer;
+      }) => {
+        assert.ok(attachment.length > 0 && attachment.length <= 256 * 1024);
+        uploads.push(name);
+        const emoji = {
+          id: String(100000000000000100n + BigInt(uploads.length)),
+          name,
+        };
+        guildCache.set(emoji.id, emoji);
+        return emoji;
+      },
+    },
+    client: {
+      application: { emojis: { cache: appCache, fetch: async () => appCache } },
+    },
+  } as never;
+  const result = await syncGuildEmojis(guild);
+  assert.equal(result.document?.id, existing.id);
+  assert.ok(uploads.includes("divine"));
+  assert.notEqual(result.divine?.id, "100000000000000031");
+  assert.ok(!uploads.includes("document"));
+  const count = uploads.length;
+  await syncGuildEmojis(guild);
+  assert.equal(uploads.length, count);
 });

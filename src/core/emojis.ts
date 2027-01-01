@@ -73,19 +73,30 @@ const emojiDir = projectPath("assets", "emojis");
 
 /** Format a synced custom emoji for use in Discord message text. */
 export function emojiMention(emoji?: AppEmoji): string {
-  return emoji ? `<${emoji.animated ? "a" : ""}:${emoji.name}:${emoji.id}>` : "";
+  return emoji
+    ? `<${emoji.animated ? "a" : ""}:${emoji.name}:${emoji.id}>`
+    : "";
 }
 
 /** Return the emoji data accepted by Discord button and select components. */
 export function componentEmoji(emoji?: AppEmoji): AppEmoji | undefined {
-  return emoji ? { id: emoji.id, name: emoji.name, animated: emoji.animated } : undefined;
+  return emoji
+    ? { id: emoji.id, name: emoji.name, animated: emoji.animated }
+    : undefined;
 }
 
 // Existing guild emojis and app-level fallbacks are keyed by name, never by the old server's IDs.
 const current: Record<string, AppEmoji> = {};
-export function rememberEmoji(emoji: GuildEmoji | { id: string; name: string | null; animated?: boolean | null }) {
+export function rememberEmoji(
+  emoji:
+    GuildEmoji | { id: string; name: string | null; animated?: boolean | null },
+) {
   if (!emoji.name) return;
-  current[emoji.name] = { id: emoji.id, name: emoji.name, animated: emoji.animated ?? false };
+  current[emoji.name] = {
+    id: emoji.id,
+    name: emoji.name,
+    animated: emoji.animated ?? false,
+  };
 }
 export function namedEmoji(name: string, fallback: string): AppEmoji | string {
   return componentEmoji(current[name]) ?? fallback;
@@ -93,25 +104,79 @@ export function namedEmoji(name: string, fallback: string): AppEmoji | string {
 export function namedEmojiText(name: string, fallback: string) {
   return emojiMention(current[name]) || fallback;
 }
+/** Fill missing guild slots first, even if an application copy already exists. */
 export async function syncGuildEmojis(guild: Guild): Promise<EmojiMap> {
   await guild.emojis.fetch();
   for (const emoji of guild.emojis.cache.values()) rememberEmoji(emoji);
-  const files = new Map((await readdir(emojiDir)).filter(file => /\.(png|gif|webp|jpe?g)$/i.test(file)).map(file => [path.parse(file).name, file]));
+  const files = new Map(
+    (await readdir(emojiDir))
+      .filter((file) => /\.(png|gif|webp|jpe?g)$/i.test(file))
+      .map((file) => [path.parse(file).name, file]),
+  );
   const app = guild.client.application?.emojis;
   let appAvailable = false;
-  if (app) { try { await app.fetch(); appAvailable = true; } catch { console.warn("Application emoji lookup unavailable."); } }
+  let appChecked = false;
+  const synced: EmojiMap = {};
+  let uploaded = 0;
+  let fallback = 0;
   for (const name of emojiNames) {
-    if (current[name]) continue;
-    const existing = appAvailable && app ? app.cache.find(e => e.name === name) : undefined;
-    if (existing) { rememberEmoji(existing); continue; }
-    const file = files.get(name);
-    if (!file) continue;
-    const attachment = await readFile(path.join(emojiDir, file));
-    try { rememberEmoji(await guild.emojis.create({ attachment, name, reason: "Upload Divine emoji pack" })); }
-    catch (error) {
-      if (appAvailable && app) { try { rememberEmoji(await app.create({ attachment, name })); continue; } catch { /* Report below. */ } }
-      console.warn(`Could not upload emoji ${name}: ${error instanceof Error ? error.message : "unknown error"}`);
+    const guildEmoji = guild.emojis.cache.find((e) => e.name === name);
+    if (guildEmoji) {
+      rememberEmoji(guildEmoji);
+      synced[name] = current[name];
+      continue;
     }
+    const file = files.get(name);
+    let attachment: Buffer | undefined;
+    if (file) {
+      try {
+        attachment = await readFile(path.join(emojiDir, file));
+        rememberEmoji(
+          await guild.emojis.create({
+            attachment,
+            name,
+            reason: "Upload Divine emoji pack",
+          }),
+        );
+        synced[name] = current[name];
+        uploaded++;
+        continue;
+      } catch (error) {
+        console.warn(
+          `Guild emoji ${name} unavailable: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+      }
+    }
+    if (app && !appChecked) {
+      appChecked = true;
+      try {
+        await app.fetch();
+        appAvailable = true;
+      } catch {
+        console.warn("Application emoji lookup unavailable.");
+      }
+    }
+    if (appAvailable && app) {
+      try {
+        const existing = app.cache.find((e) => e.name === name);
+        const emoji =
+          existing ??
+          (attachment ? await app.create({ attachment, name }) : undefined);
+        if (emoji) {
+          rememberEmoji(emoji);
+          synced[name] = current[name];
+          fallback++;
+          continue;
+        }
+      } catch {
+        /* Keep the normal text fallback for this emoji. */
+      }
+    }
+    delete current[name];
+    console.warn(`Emoji ${name} unavailable; using text fallback.`);
   }
-  return Object.fromEntries(emojiNames.filter(name => current[name]).map(name => [name, current[name]])) as EmojiMap;
+  console.log(
+    `Emoji provisioning: ${uploaded} guild uploads, ${fallback} application fallbacks, ${Object.keys(synced).length}/${emojiNames.length} names ready.`,
+  );
+  return synced;
 }

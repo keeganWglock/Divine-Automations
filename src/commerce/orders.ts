@@ -157,8 +157,26 @@ export async function syncStatusIcons(guild: Guild): Promise<void> {
           output.push(`<:${emoji.name}:${emoji.id}>`);
           continue;
         }
-        // Prefer application emojis for status artwork. A fresh guild can fill
-        // its emoji slots during the general sync, and guild uploads are rate limited.
+        // The boosted guild has room for the status pieces. Use application
+        // emojis only when guild creation is unavailable.
+        const attachment = candidate
+          ? await readFile(projectPath("assets", "emojis", candidate))
+          : undefined;
+        if (attachment) {
+          try {
+            emoji = await guild.emojis.create({
+              name,
+              attachment,
+              reason: "Divine service status",
+            });
+            output.push(`<:${emoji.name}:${emoji.id}>`);
+            continue;
+          } catch {
+            console.warn(
+              `Guild status emoji ${name} unavailable; checking application fallback.`,
+            );
+          }
+        }
         if (appEmojis && !applicationChecked) {
           applicationChecked = true;
           try {
@@ -168,39 +186,22 @@ export async function syncStatusIcons(guild: Guild): Promise<void> {
             console.warn("Application status emoji lookup unavailable.");
           }
         }
-        const existing =
-          applicationReady && appEmojis
-            ? appEmojis.cache.find(
-                (e) =>
-                  e.name === name ||
-                  normalize(e.name ?? "") === normalize(wanted),
-              )
-            : undefined;
-        if (existing) {
-          output.push(`<:${existing.name}:${existing.id}>`);
-          continue;
-        }
-        if (!candidate) throw new Error(`Missing ${wanted}.png`);
-        const attachment = await readFile(
-          projectPath("assets", "emojis", candidate),
-        );
-        if (appEmojis && applicationReady) {
-          try {
+        if (applicationReady && appEmojis) {
+          const existing = appEmojis.cache.find(
+            (e) =>
+              e.name === name || normalize(e.name ?? "") === normalize(wanted),
+          );
+          if (existing) {
+            output.push(`<:${existing.name}:${existing.id}>`);
+            continue;
+          }
+          if (attachment) {
             const created = await appEmojis.create({ name, attachment });
             output.push(`<:${created.name}:${created.id}>`);
             continue;
-          } catch {
-            console.warn(
-              `Application status emoji ${name} unavailable; trying guild upload.`,
-            );
           }
         }
-        emoji = await guild.emojis.create({
-          name,
-          attachment,
-          reason: "Divine service status",
-        });
-        output.push(`<:${emoji.name}:${emoji.id}>`);
+        throw new Error(`Unavailable status emoji ${wanted}`);
       }
       next[status] = output.join("");
       // Make each completed status usable even while another upload is pending.
