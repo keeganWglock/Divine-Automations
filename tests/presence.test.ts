@@ -1,67 +1,39 @@
-import { readdirSync, readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { ActivityType, type ClientUser } from "discord.js";
+import { test } from "node:test";
+import {
+  countSourceLines,
+  createPresenceCycle,
+  presenceIntervalMs,
+} from "../src/core/presence.js";
 
-const sourceDirectory = fileURLToPath(new URL("../", import.meta.url));
-const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
-export const presenceIntervalMs = 60_000;
-
-/** Physical source lines, including comments and blank lines, but not tests or dependencies. */
-export function countSourceLines(directory = sourceDirectory): number {
-  let total = 0;
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      total += countSourceLines(path);
-    } else if (entry.isFile() && sourceFile.test(entry.name)) {
-      const content = readFileSync(path, "utf8");
-      if (content.length) {
-        total +=
-          content.split(/\r\n|\n|\r/).length -
-          (/[\r\n]$/.test(content) ? 1 : 0);
-      }
-    }
-  }
-  return total;
-}
-
-export function createPresenceCycle(lines: number | null): () => string {
-  const statuses = [
-    "Creativity Without Limits",
-    lines === null
-      ? "Running off of code"
-      : `Running off of ${lines.toLocaleString("en-US")} lines of code`,
-    "You must be interested?",
-  ];
-  let index = 0;
-  return () => {
-    const status = statuses[index]!;
-    index = (index + 1) % statuses.length;
-    return status;
-  };
-}
-
-export function startRotatingPresence(user: ClientUser): void {
-  let lines: number | null = null;
+test("presence counts nested code files with correct line endings and ignores non-code files", () => {
+  const root = mkdtempSync(join(tmpdir(), "divine-presence-"));
   try {
-    lines = countSourceLines();
-    console.log(`Presence source line count: ${lines}`);
-  } catch (error) {
-    console.warn("Unable to count source lines for presence:", error);
+    mkdirSync(join(root, "nested"));
+    writeFileSync(join(root, "index.ts"), "one\ntwo\n");
+    writeFileSync(join(root, "nested", "extra.ts"), "three\r\n\r\nfour");
+    writeFileSync(join(root, "empty.ts"), "");
+    writeFileSync(join(root, "README.md"), "not code\n");
+    assert.equal(countSourceLines(root), 5);
+    assert.ok(countSourceLines() > 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
-  const next = createPresenceCycle(lines);
-  const publish = () => {
-    const text = next();
-    try {
-      user.setPresence({
-        status: "online",
-        activities: [{ type: ActivityType.Custom, name: text, state: text }],
-      });
-    } catch (error) {
-      console.warn("Unable to update bot presence:", error);
-    }
-  };
-  publish();
-  setInterval(publish, presenceIntervalMs).unref();
-}
+});
+
+test("presence rotates in requested order, repeats, and formats line count", () => {
+  const next = createPresenceCycle(12345);
+  assert.deepEqual(Array.from({ length: 4 }, next), [
+    "Creativity Without Limits",
+    "Running off of 12,345 lines of code",
+    "You must be interested?",
+    "Creativity Without Limits",
+  ]);
+  assert.equal(presenceIntervalMs, 60_000);
+  const fallback = createPresenceCycle(null);
+  fallback();
+  assert.equal(fallback(), "Running off of code");
+});

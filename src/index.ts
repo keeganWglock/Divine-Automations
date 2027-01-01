@@ -80,7 +80,7 @@ import {
 } from "./integrations/robloxCookie.js";
 import { policyDocuments } from "./core/policies.js";
 import { emojiMention, syncGuildEmojis, type EmojiMap } from "./core/emojis.js";
-import { waitForOptionalStartup } from "./core/startup.js";
+import { resolveDiscordToken, waitForOptionalStartup } from "./core/startup.js";
 import { startRotatingPresence } from "./core/presence.js";
 import { loadState, updateState } from "./core/state.js";
 import { debugEvent } from "./core/debug.js";
@@ -119,12 +119,11 @@ import {
 if (!/^\d{17,20}$/.test(config.guildId)) {
   throw new Error("Set DIVINE_GUILD_ID in .env before starting Divine.");
 }
-const token =
-  process.env.DISCODD_TOKEN?.trim() || process.env.BOT_TOKEN?.trim();
+const token = resolveDiscordToken();
 
 if (!token) {
   console.error(
-    "Missing DISCODD_TOKEN. Add it to a .env file in the project root.",
+    "Missing DISCORD_TOKEN. Add it to the .env file in the project root.",
   );
   process.exit(1);
 }
@@ -215,7 +214,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   if (config.commerceEnabled) startRobloxCookieMonitor(readyClient);
   startRotatingPresence(readyClient.user);
   console.log(
-    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.1 | PID ${process.pid}`,
+    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.2 | PID ${process.pid}`,
   );
 
   console.log(`Configured guild: ${config.guildId}`);
@@ -230,7 +229,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   );
   if (!readyClient.guilds.cache.has(config.guildId)) {
     console.warn(
-      `Configured guild ${config.guildId} is not in the bot's guild cache. Check that the bot is in this server and that DISCODD_TOKEN belongs to the correct application.`,
+      `Configured guild ${config.guildId} is not in the bot's guild cache. Check that the bot is in this server and that DISCORD_TOKEN belongs to the correct application.`,
     );
   }
 
@@ -487,6 +486,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       ? interaction.customId
       : interaction.type;
   const receivedAt = Date.now();
+  if (interaction.isChatInputCommand()) {
+    console.log(
+      `Slash command /${interaction.commandName} (${interaction.id})`,
+    );
+  }
   try {
     if (
       cookieInteraction &&
@@ -675,3 +679,9 @@ function formatError(error: unknown): string {
 client.on(Events.Error, (error) => {
   console.error("Discord client error:", formatError(error));
 });
+
+// A clean unexpected exit is also useful evidence when diagnosing PM2 restarts.
+process.once("exit", (code) => {
+  console.warn(`Divine process exiting (code ${code}, PID ${process.pid}).`);
+});
+await client.login(token);

@@ -15,3 +15,15 @@ export async function waitForOptionalStartup(
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+
+/** Prefer the documented token; keep compatibility with the old migration typo. */
+export function resolveDiscordToken(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  return (
+    env.DISCORD_TOKEN?.trim() ||
+    env.DISCODD_TOKEN?.trim() ||
+    env.BOT_TOKEN?.trim() ||
+    undefined
+  );
+}

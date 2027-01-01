@@ -24,6 +24,7 @@ import {
   type ThreadChannel,
 } from "discord.js";
 import { config } from "../core/config.js";
+import { resolveDiscordToken } from "../core/startup.js";
 import {
   managementTicketOverwrites,
   syncTicketManagementAccess,
@@ -512,12 +513,10 @@ export async function createTranscript(
   // documented by Cookie API, but must be explicitly enabled by the operator.
   const direct =
     process.env.COOKIE_API_USE_DIRECT_TOKEN?.trim().toLowerCase() === "true";
-  const botToken = direct
-    ? process.env.DISCODD_TOKEN?.trim() || process.env.BOT_TOKEN?.trim()
-    : `{BOT:${botId}}`;
+  const botToken = direct ? resolveDiscordToken() : `{BOT:${botId}}`;
   if (!botToken)
     throw new Error(
-      "Cookie API direct token mode requires DISCODD_TOKEN or BOT_TOKEN.",
+      "Cookie API direct token mode requires DISCORD_TOKEN (legacy DISCODD_TOKEN or BOT_TOKEN also accepted).",
     );
   // Use the documented V1 query parameter and JSON body. Cookie API accepts
   // Node's fetch client for direct-token requests from this VPS.

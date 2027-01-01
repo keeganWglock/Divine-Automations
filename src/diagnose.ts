@@ -8,6 +8,7 @@ import "dotenv/config";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { config } from "./core/config.js";
+import { resolveDiscordToken } from "./core/startup.js";
 import { hasExternalDataDirectory, projectPath } from "./core/state.js";
 import {
   inspectPackageStorage,
@@ -70,7 +71,7 @@ report("debug scopes", true, enabledScopes.join(",") || "off");
 
 // Only presence is reported. The saved Roblox cookie takes precedence over .env.
 for (const [label, ready] of [
-  ["Discord token", !!(process.env.DISCODD_TOKEN || process.env.BOT_TOKEN)],
+  ["Discord token", !!resolveDiscordToken()],
   ["Dock settings", !!(process.env.DOCK_API_KEY && process.env.DOCK_PID)],
   ["Cookie API", !!process.env.COOKIE_API_KEY],
   [
@@ -199,13 +200,33 @@ for (const [label, relative] of Object.entries(config.assets).filter(
   report(
     `asset ${label}`,
     !config.bannersEnabled || existsSync(projectPath(relative)),
-    !config.bannersEnabled ? "disabled" : existsSync(projectPath(relative))
-      ? "present"
-      : `missing ${path.basename(relative)}`,
+    !config.bannersEnabled
+      ? "disabled"
+      : existsSync(projectPath(relative))
+        ? "present"
+        : `missing ${path.basename(relative)}`,
   );
 }
 
-report("Divine guild ID", /^\d{17,20}$/.test(config.guildId), config.guildId ? "configured" : "missing DIVINE_GUILD_ID");
-report("Roblox commerce", config.commerceEnabled, config.commerceEnabled ? "enabled" : "disabled until configured");
-report("Paid channel category", !!config.channels.paidChannelCategory, config.channels.paidChannelCategory ? "configured" : "not configured");
-report("Portfolio tags", Object.values(config.portfolios.tags).every(Boolean), Object.values(config.portfolios.tags).every(Boolean) ? "configured" : "missing tags; new portfolios omit them");
+report(
+  "Divine guild ID",
+  /^\d{17,20}$/.test(config.guildId),
+  config.guildId ? "configured" : "missing DIVINE_GUILD_ID",
+);
+report(
+  "Roblox commerce",
+  config.commerceEnabled,
+  config.commerceEnabled ? "enabled" : "disabled until configured",
+);
+report(
+  "Paid channel category",
+  !!config.channels.paidChannelCategory,
+  config.channels.paidChannelCategory ? "configured" : "not configured",
+);
+report(
+  "Portfolio tags",
+  Object.values(config.portfolios.tags).every(Boolean),
+  Object.values(config.portfolios.tags).every(Boolean)
+    ? "configured"
+    : "missing tags; new portfolios omit them",
+);

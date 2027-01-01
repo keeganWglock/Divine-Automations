@@ -195,3 +195,21 @@ test("boosted guild gets missing emojis including the Divine logo even when an a
   await syncGuildEmojis(guild);
   assert.equal(uploads.length, count);
 });
+
+test("Discord token resolution accepts documented and legacy keys without blank values taking precedence", async () => {
+  const { resolveDiscordToken } = await import("../src/core/startup.js");
+  assert.equal(
+    resolveDiscordToken({
+      DISCORD_TOKEN: " correct ",
+      DISCODD_TOKEN: "legacy",
+      BOT_TOKEN: "fallback",
+    }),
+    "correct",
+  );
+  assert.equal(
+    resolveDiscordToken({ DISCORD_TOKEN: " ", DISCODD_TOKEN: " legacy " }),
+    "legacy",
+  );
+  assert.equal(resolveDiscordToken({ BOT_TOKEN: " fallback " }), "fallback");
+  assert.equal(resolveDiscordToken({ DISCORD_TOKEN: " " }), undefined);
+});
