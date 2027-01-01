@@ -35,10 +35,31 @@ import {
 } from "./features/commands.js";
 import { emojiCommands, handleEmojiUpload } from "./features/emojiUpload.js";
 import { config } from "./core/config.js";
-import { marketplaceCommands, isMarketInteraction, handleMarketInteraction, refreshMarketplacePanel, startMarketplaceMaintenance } from "./features/marketplace.js";
-import { refreshReviewPanel, isReviewInteraction, handleReviewInteraction } from "./features/reviews.js";
-import { portfolioCommands, handlePortfolioCommand, handlePortfolioMessage } from "./features/portfolios.js";
-import { careersPayload, handleApplicationInteraction, handleApplicationMessage, isApplicationInteraction, refreshPackerApplication, startApplicationMaintenance } from "./features/applications.js";
+import {
+  marketplaceCommands,
+  isMarketInteraction,
+  handleMarketInteraction,
+  refreshMarketplacePanel,
+  startMarketplaceMaintenance,
+} from "./features/marketplace.js";
+import {
+  refreshReviewPanel,
+  isReviewInteraction,
+  handleReviewInteraction,
+} from "./features/reviews.js";
+import {
+  portfolioCommands,
+  handlePortfolioCommand,
+  handlePortfolioMessage,
+} from "./features/portfolios.js";
+import {
+  careersPayload,
+  handleApplicationInteraction,
+  handleApplicationMessage,
+  isApplicationInteraction,
+  refreshPackerApplication,
+  startApplicationMaintenance,
+} from "./features/applications.js";
 import { startGroupPurchaseMonitor } from "./features/groupPurchases.js";
 import {
   payoutCommands,
@@ -60,6 +81,7 @@ import {
 } from "./integrations/robloxCookie.js";
 import { policyDocuments } from "./core/policies.js";
 import { emojiMention, syncGuildEmojis, type EmojiMap } from "./core/emojis.js";
+import { waitForOptionalStartup } from "./core/startup.js";
 import { loadState, updateState } from "./core/state.js";
 import { debugEvent } from "./core/debug.js";
 import { ephemeralContainerEdit, ephemeralContainerReply } from "./core/ui.js";
@@ -94,7 +116,9 @@ import {
   syncStatusIcons,
 } from "./commerce/orders.js";
 
-if (!/^\d{17,20}$/.test(config.guildId)) { throw new Error("Set DIVINE_GUILD_ID in .env before starting Divine."); }
+if (!/^\d{17,20}$/.test(config.guildId)) {
+  throw new Error("Set DIVINE_GUILD_ID in .env before starting Divine.");
+}
 const token =
   process.env.DISCODD_TOKEN?.trim() || process.env.BOT_TOKEN?.trim();
 
@@ -130,9 +154,11 @@ async function startupTask(
   task: () => Promise<void>,
 ): Promise<void> {
   const started = Date.now();
+  console.log(`Startup: ${name} started`);
   debugEvent("startup", "task_started", { phase: name });
   try {
     await task();
+    console.log(`Startup: ${name} ready (${Date.now() - started}ms)`);
     debugEvent("startup", "task_finished", {
       phase: name,
       durationMs: Date.now() - started,
@@ -198,7 +224,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     ],
   });
   console.log(
-    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1 | PID ${process.pid}`,
+    `Logged in as ${readyClient.user.tag} (${readyClient.user.id}) | Divine Live v1.1 | PID ${process.pid}`,
   );
 
   console.log(`Configured guild: ${config.guildId}`);
@@ -230,17 +256,33 @@ client.once(Events.ClientReady, async (readyClient) => {
     });
   });
 
-  await startupTask("Custom emoji sync", async () => {
+  void startupTask("Command registration", async () => {
+    await registerEmbedCommands(token, readyClient.application.id, [
+      ...utilityCommands,
+      ...orderCommands,
+      ...payoutCommands,
+      ...portfolioCommands,
+      ...marketplaceCommands,
+      ...emojiCommands,
+    ]);
+    console.log("Registered all guild slash commands");
+  });
+
+  // Emoji provisioning is optional. A slow Discord emoji bucket must never
+  // prevent commands or the initial panels from being made available.
+  const customEmojiTask = startupTask("Custom emoji sync", async () => {
     const guild = await readyClient.guilds.fetch(config.guildId);
     emojis = await syncGuildEmojis(guild);
     console.log(`Synced ${Object.keys(emojis).length} custom emojis`);
     await updateState((current) => ({ ...current, emojis }));
   });
+  const emojisReady = await waitForOptionalStartup(customEmojiTask, 15_000);
+  if (!emojisReady) {
+    console.warn(
+      "Custom emoji sync is still running; continuing with available emoji fallbacks.",
+    );
+  }
 
-  await startupTask("Service status emojis", async () => {
-    const guild = await readyClient.guilds.fetch(config.guildId);
-    await syncStatusIcons(guild);
-  });
   await startupTask("Services panel", () => refreshServices(readyClient));
   await startupTask("Welcome channel", async () => {
     const guild = await readyClient.guilds.fetch(config.guildId);
@@ -290,24 +332,48 @@ client.once(Events.ClientReady, async (readyClient) => {
     );
   });
 
-  await startupTask("Command registration", async () => {
-    await registerEmbedCommands(token, readyClient.application.id, [
-      ...utilityCommands,
-      ...orderCommands,
-      ...payoutCommands,
-      ...portfolioCommands,
-      ...marketplaceCommands,
-      ...emojiCommands,
-    ]);
-    console.log(
-      "Registered /embed, /tax, /funds, /credit, /servicestatus /payout and /portfolio",
-    );
-  });
-
-  await startupTask("Packer application panel", () => refreshPackerApplication(readyClient));
+  await startupTask("Packer application panel", () =>
+    refreshPackerApplication(readyClient),
+  );
   startApplicationMaintenance(readyClient);
-  await startupTask("Marketplace panel", () => refreshMarketplacePanel(readyClient));
+  await startupTask("Marketplace panel", () =>
+    refreshMarketplacePanel(readyClient),
+  );
   await startupTask("Review dashboard", () => refreshReviewPanel(readyClient));
+  // Avoid overlapping emoji upload passes, and never await status art during startup.
+  // When custom emoji provisioning finishes late, refresh the three map-based panels.
+  void customEmojiTask.then(async () => {
+    if (!emojisReady) {
+      await startupTask("Dashboard emoji refresh", () =>
+        refreshSavedPanel(
+          readyClient,
+          config.channels.dashboard,
+          "dashboardMessageId",
+          refreshDashboard,
+        ),
+      );
+      await startupTask("Verification emoji refresh", () =>
+        refreshSavedPanel(
+          readyClient,
+          config.channels.verification,
+          "verificationMessageId",
+          refreshVerificationPanel,
+        ),
+      );
+      await startupTask("Affiliates emoji refresh", () =>
+        refreshSavedPanel(
+          readyClient,
+          config.channels.affiliates,
+          "affiliatesMessageId",
+          refreshAffiliatesPanel,
+        ),
+      );
+    }
+    await startupTask("Service status emojis (background)", async () => {
+      const guild = await readyClient.guilds.fetch(config.guildId);
+      await syncStatusIcons(guild);
+    });
+  });
   startMarketplaceMaintenance(readyClient);
   await startupTask("Package log channel", () =>
     checkPackageLogChannel(readyClient),
@@ -346,13 +412,27 @@ client.on(Events.GuildMemberAdd, async (member) => {
 
 // Message commands: support ticket controls and utility prefix commands.
 client.on(Events.MessageCreate, (message) => {
-  if (message.guildId === config.guildId && message.channel.isThread() && message.channel.parentId === config.channels.portfolios) {
-    void handlePortfolioMessage(message).catch(error => console.error("Portfolio moderation:", formatError(error)));
+  if (
+    message.guildId === config.guildId &&
+    message.channel.isThread() &&
+    message.channel.parentId === config.channels.portfolios
+  ) {
+    void handlePortfolioMessage(message).catch((error) =>
+      console.error("Portfolio moderation:", formatError(error)),
+    );
     return;
   }
   if (message.author.bot) return;
   if (!message.guildId) {
-    void handleApplicationMessage(message).catch(async (error) => { console.error("Application DM:", formatError(error)); if (message.channel.isSendable()) await message.channel.send("Your application progress has been saved where possible. Open Careers to resume, or contact management if the problem continues.").catch(() => undefined); });
+    void handleApplicationMessage(message).catch(async (error) => {
+      console.error("Application DM:", formatError(error));
+      if (message.channel.isSendable())
+        await message.channel
+          .send(
+            "Your application progress has been saved where possible. Open Careers to resume, or contact management if the problem continues.",
+          )
+          .catch(() => undefined);
+    });
     return;
   }
   if (message.guildId !== config.guildId) return;
@@ -396,7 +476,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
   const reviewInteraction = isReviewInteraction(interaction);
   // Cookie recovery happens in a DM; all other bot controls remain guild-only.
   if (
-    (interaction.guildId !== config.guildId && (interaction.guildId !== null || (!cookieInteraction && !applicationInteraction && !reviewInteraction))) ||
+    (interaction.guildId !== config.guildId &&
+      (interaction.guildId !== null ||
+        (!cookieInteraction &&
+          !applicationInteraction &&
+          !reviewInteraction))) ||
     handledInteractions.has(interaction.id)
   )
     return;
@@ -432,11 +516,17 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await handleApplicationInteraction(interaction);
       return;
     }
-    if (interaction.isChatInputCommand() && interaction.commandName === "emoji") {
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.commandName === "emoji"
+    ) {
       await handleEmojiUpload(interaction, emojis);
       return;
     }
-    if (interaction.isChatInputCommand() && interaction.commandName === "portfolio") {
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.commandName === "portfolio"
+    ) {
       await handlePortfolioCommand(interaction);
       return;
     }
@@ -543,9 +633,10 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
     return;
   }
   if (interaction.customId === dashboardIds.careers) {
-    await interaction.reply(
-      { ...careersPayload(), flags: [MessageFlags.IsComponentsV2, MessageFlags.Ephemeral] },
-    );
+    await interaction.reply({
+      ...careersPayload(),
+      flags: [MessageFlags.IsComponentsV2, MessageFlags.Ephemeral],
+    });
   }
 }
 

@@ -82,7 +82,10 @@ import {
   packageShirtReserved,
   freeRotationShirts,
 } from "./paymentPool.js";
-import { reservedMarketShirts, usedMarketTransactions } from "./marketplaceStore.js";
+import {
+  reservedMarketShirts,
+  usedMarketTransactions,
+} from "./marketplaceStore.js";
 import { checkTranscriptLimit, createTranscript } from "../features/support.js";
 
 const prefix = "rd:order:";
@@ -131,6 +134,7 @@ export async function syncStatusIcons(guild: Guild): Promise<void> {
   await guild.emojis.fetch();
   const appEmojis = guild.client.application?.emojis;
   let applicationReady = false;
+  let applicationChecked = false;
   const next: StatusIcons = {};
   for (const status of statusNames) {
     try {
@@ -153,42 +157,54 @@ export async function syncStatusIcons(guild: Guild): Promise<void> {
           output.push(`<:${emoji.name}:${emoji.id}>`);
           continue;
         }
+        // Prefer application emojis for status artwork. A fresh guild can fill
+        // its emoji slots during the general sync, and guild uploads are rate limited.
+        if (appEmojis && !applicationChecked) {
+          applicationChecked = true;
+          try {
+            await appEmojis.fetch();
+            applicationReady = true;
+          } catch {
+            console.warn("Application status emoji lookup unavailable.");
+          }
+        }
+        const existing =
+          applicationReady && appEmojis
+            ? appEmojis.cache.find(
+                (e) =>
+                  e.name === name ||
+                  normalize(e.name ?? "") === normalize(wanted),
+              )
+            : undefined;
+        if (existing) {
+          output.push(`<:${existing.name}:${existing.id}>`);
+          continue;
+        }
         if (!candidate) throw new Error(`Missing ${wanted}.png`);
         const attachment = await readFile(
           projectPath("assets", "emojis", candidate),
         );
-        // Application emojis provide a fallback when guild emoji slots are full.
-        if (appEmojis) {
-          if (!applicationReady) {
-            try {
-              await appEmojis.fetch();
-              applicationReady = true;
-            } catch (error) {
-              console.warn("Application emoji fetch:", error);
-            }
-          }
-          const existing = applicationReady
-            ? appEmojis.cache.find((e) => e.name === name)
-            : undefined;
-          if (existing) {
-            output.push(`<:${existing.name}:${existing.id}>`);
+        if (appEmojis && applicationReady) {
+          try {
+            const created = await appEmojis.create({ name, attachment });
+            output.push(`<:${created.name}:${created.id}>`);
             continue;
+          } catch {
+            console.warn(
+              `Application status emoji ${name} unavailable; trying guild upload.`,
+            );
           }
         }
-        try {
-          emoji = await guild.emojis.create({
-            name,
-            attachment,
-            reason: "Divine service status",
-          });
-          output.push(`<:${emoji.name}:${emoji.id}>`);
-        } catch (error) {
-          if (!appEmojis || !applicationReady) throw error;
-          const created = await appEmojis.create({ name, attachment });
-          output.push(`<:${created.name}:${created.id}>`);
-        }
+        emoji = await guild.emojis.create({
+          name,
+          attachment,
+          reason: "Divine service status",
+        });
+        output.push(`<:${emoji.name}:${emoji.id}>`);
       }
       next[status] = output.join("");
+      // Make each completed status usable even while another upload is pending.
+      icons = { ...icons, [status]: next[status] };
       console.log(
         `Service status ${status}: synced ${output.length} emoji pieces`,
       );
@@ -857,7 +873,11 @@ export async function finishOrderClosure(
     if (payment.panelDisabled) continue;
     try {
       const message = await findPaymentPanel(channel, order, payment);
-      if (message) await message.edit({ ...paymentPayload(order, payment), attachments: [] });
+      if (message)
+        await message.edit({
+          ...paymentPayload(order, payment),
+          attachments: [],
+        });
       payment.panelDisabled = true;
       await deps.save(store);
     } catch (error) {
@@ -979,7 +999,8 @@ async function preparePayment(
   order: ServiceOrder,
   price: number,
 ): Promise<OrderPayment> {
-  if (!config.commerceEnabled) throw new Error("Roblox checkout is not enabled yet.");
+  if (!config.commerceEnabled)
+    throw new Error("Roblox checkout is not enabled yet.");
   if (
     !order.designer ||
     ["completed", "closed"].includes(order.status) ||
@@ -1142,7 +1163,8 @@ async function stopPayment(
     const msg = channel
       ? await findPaymentPanel(channel, order, payment)
       : null;
-    if (msg) await msg.edit({ ...paymentPayload(order, payment), attachments: [] });
+    if (msg)
+      await msg.edit({ ...paymentPayload(order, payment), attachments: [] });
     payment.panelDisabled = true;
     await saveOrders(store);
   }
@@ -1556,7 +1578,8 @@ export async function handleOrderInteraction(i: Interaction): Promise<void> {
 }
 // Avoid silently queuing repeated payment commands while a request is running.
 const runningOrderCommands = new Set<string>();
-const commandNotice = (title: string, body: string) => notice(title, body, false);
+const commandNotice = (title: string, body: string) =>
+  notice(title, body, false);
 
 export async function handleOrderMessage(
   message: Message,
@@ -1765,9 +1788,11 @@ export async function handleOrderMessage(
       );
       const body =
         error instanceof Error ? error.message : "Unable to process command.";
-      await progress.edit({ ...commandNotice("Order", body), attachments: [] }).catch(async () => {
-        await reply(body);
-      });
+      await progress
+        .edit({ ...commandNotice("Order", body), attachments: [] })
+        .catch(async () => {
+          await reply(body);
+        });
     }
   } finally {
     runningOrderCommands.delete(existing.id);
