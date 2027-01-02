@@ -38,6 +38,7 @@ import {
   isQualityInteraction,
   handleQualityInteraction,
 } from "./features/qualityControl.js";
+import { showcaseCommands, handleShowcaseCommand } from "./features/showcase.js";
 import { emojiCommands, handleEmojiUpload } from "./features/emojiUpload.js";
 import { config } from "./core/config.js";
 import {
@@ -261,6 +262,7 @@ client.once(Events.ClientReady, async (readyClient) => {
       ...marketplaceCommands,
       ...emojiCommands,
       ...qualityCommands,
+      ...showcaseCommands,
     ]);
     console.log("Registered all guild slash commands");
   });
@@ -500,6 +502,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
     );
   }
   try {
+    if (interaction.isChatInputCommand() && interaction.commandName === "showcase") {
+      await handleShowcaseCommand(interaction);
+      return;
+    }
     if (
       cookieInteraction &&
       (interaction.isButton() || interaction.isModalSubmit())
